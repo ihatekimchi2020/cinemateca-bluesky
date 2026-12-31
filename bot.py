@@ -109,6 +109,18 @@ def find_title(video_title, description):
     return None
 
 
+def bare_year(video_title):
+    """Formato 'nombre 1951 reparto...': el año suelto va justo detrás del título."""
+    m = re.match(r"(.{2,80}?)[ ,|–—-]+(189[5-9]|19\d\d|200\d|201[0-5])\b", video_title)
+    if m and not re.search(rf"(?:{NOISE}) *$", m[1].strip(" -|,"), re.I):
+        return clean(m[1]), m[2]
+    return None, None
+
+
+def capitalize(text):
+    return text[0].upper() + text[1:] if text and text == text.lower() else text
+
+
 def extract(video_title, description):
     """Solo devuelve datos escritos en el título o la descripción."""
     director = labelled(description, "director(?:a)?|direcci[oó]n|directed by|director/a")
@@ -117,6 +129,9 @@ def extract(video_title, description):
         m = re.search(rf"(?i:dirigid[ao] por|directed by|un (?:film|filme) de) +({name})",
                       f"{video_title}\n{description}")
         director = m[1].rstrip(".") if m else None
+    if not director:  # "... dir roberto gavaldon" al final del título
+        m = re.search(r"\bdir(?:\.|:| ) *([^\W\d_][^,|()\[\]\d/-]{3,40}?) *(?=$|[,|()\[\]/-])", video_title, re.I)
+        director = m[1].title() if m and " " in m[1] else None
 
     m = (re.search(rf"[\(\[] *({YEAR}) *[\)\]]", video_title)
          or re.search(rf"(?:\||,| [-–—]) *({YEAR}) *(?=$|\||[-–—])", video_title))
@@ -127,14 +142,18 @@ def extract(video_title, description):
         found = re.search(YEAR, value or "")
         year = found[0] if found else None
 
-    return find_title(video_title, description), director, year
+    title = find_title(video_title, description)
+    short_title, short_year = bare_year(video_title)
+    if short_year and year in (None, short_year):
+        year = short_year
+        title = title if title and not re.search(YEAR, title) else short_title
+    return capitalize(title), director, year
 
 
 def compose(video_id, snippet):
-    title, director, year = extract(snippet["title"], snippet.get("description", ""))
+    title, _, year = extract(snippet["title"], snippet.get("description", ""))
     first = " - ".join(x for x in (title and title[:180], year) if x)
-    lines = [x for x in (first, director and director[:80]) if x]
-    text = "\n".join(lines)
+    text = first
     if text:
         text = f"{random.choice(EMOJIS)} {text}"
     return text, f"https://youtu.be/{video_id}"
